@@ -1,0 +1,403 @@
+---
+interface Props {
+  title?: string;
+  subtitleLine1?: string;
+  subtitleLine2?: string;
+}
+
+const {
+  title = "Quantised GBP",
+  subtitleLine1 = "An Information-Theoretic Approach to Compression",
+  subtitleLine2 = "in Multi-Robot Communication",
+} = Astro.props;
+---
+
+<div class="not-prose mx-auto flex w-full max-w-[56rem] flex-col items-center px-4 text-center">
+  <h1
+    class="m-0 text-4xl font-bold tracking-tight text-[#0b0b0b] sm:text-5xl md:text-[3.5rem] md:leading-[1.1]"
+  >
+    {title}
+  </h1>
+
+  <div class="relative my-3 w-full max-w-[54rem]">
+    <canvas
+      id="teaser-network-canvas"
+      class="block w-full bg-white"
+      style="aspect-ratio: 11.7 / 3.95;"
+      aria-label="Animated multi-robot network comparing long standard GBP bitstreams on the left with compact Quantised GBP bitstreams on the right"
+    ></canvas>
+  </div>
+
+  <p class="m-0 text-lg leading-snug font-normal text-[#52514e] sm:text-xl md:text-[1.35rem]">
+    <span class="block">{subtitleLine1}</span>
+    <span class="block">{subtitleLine2}</span>
+  </p>
+</div>
+
+<script>
+  const canvas = document.getElementById(
+    "teaser-network-canvas",
+  ) as HTMLCanvasElement | null;
+
+  if (canvas) {
+    const ctx = canvas.getContext("2d");
+
+    if (ctx) {
+      // Exact visual palette & geometry from video/teaser_title.py
+      const COLORS = {
+        bg: "#ffffff",
+        muted: "#52514e",
+        orange: "#eb6834",
+        orangeSoft: "#fce4da",
+        orangeDark: "#b8481d",
+        blue: "#2a78d6",
+        blueSoft: "#dce9fa",
+        blueDark: "#1c5499",
+      };
+
+      const ANCHORS: [number, number][] = [
+        [-4.55, 0.92], // 0: top-far-left
+        [-1.65, 1.15], // 1: top-inner-left
+        [-4.8, -0.78], // 2: bot-far-left
+        [-2.85, -1.16], // 3: bot-mid-left
+        [-1.25, -0.22], // 4: mid-inner-left
+        [1.55, 1.12], // 5: top-inner-right
+        [4.5, 0.9], // 6: top-far-right
+        [2.95, 0.02], // 7: mid-right
+        [1.3, -1.04], // 8: bot-inner-right
+        [4.65, -0.94], // 9: bot-far-right
+      ];
+
+      type EdgeKind = "left" | "right" | "bridge";
+      const EDGES: [number, number, EdgeKind][] = [
+        [0, 1, "left"],
+        [0, 2, "left"],
+        [0, 4, "left"],
+        [1, 4, "left"],
+        [2, 3, "left"],
+        [3, 4, "left"],
+        [5, 6, "right"],
+        [5, 7, "right"],
+        [5, 8, "right"],
+        [6, 9, "right"],
+        [7, 8, "right"],
+        [8, 9, "right"],
+        [1, 5, "bridge"],
+        [4, 8, "bridge"],
+      ];
+
+      const LONG_BITS = [
+        "1011010011",
+        "0110101101",
+        "1100101101",
+        "0101110010",
+        "1001101011",
+        "1101001101",
+        "0110011010",
+        "1010110100",
+      ];
+      const SHORT_BITS = ["01", "1", "10", "0", "01", "11", "1", "10"];
+
+      // Deterministic PRNG (Mulberry32) so motion matches the smooth harmonic walk
+      function mulberry32(seed: number) {
+        let a = seed >>> 0;
+        return () => {
+          a |= 0;
+          a = (a + 0x6d2b79f5) | 0;
+          let t = Math.imul(a ^ (a >>> 15), 1 | a);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+
+      const rngWalk = mulberry32(42);
+      const randRange = (rng: () => number, lo: number, hi: number) =>
+        lo + (hi - lo) * rng();
+
+      const walkParams = Array.from({ length: 10 }, () => ({
+        w1: randRange(rngWalk, 0.55, 0.92),
+        w2: randRange(rngWalk, 0.95, 1.38),
+        p1: randRange(rngWalk, 0, Math.PI * 2),
+        p2: randRange(rngWalk, 0, Math.PI * 2),
+        u1: randRange(rngWalk, 0.55, 0.92),
+        u2: randRange(rngWalk, 0.95, 1.38),
+        q1: randRange(rngWalk, 0, Math.PI * 2),
+        q2: randRange(rngWalk, 0, Math.PI * 2),
+      }));
+
+      const rngEdges = mulberry32(107);
+      const edgePhases = EDGES.map(() => randRange(rngEdges, 0, 1));
+      const edgePeriods = EDGES.map(() => randRange(rngEdges, 1.55, 2.05));
+
+      const WORLD_W = 11.7;
+      const WORLD_H = 3.95;
+      const NODE_R = 0.21;
+      const FRUSTUM_LEN = 0.44;
+      const FOV_RAD = (52 * Math.PI) / 180;
+      const WALK_AMP = 0.14;
+      const ACTIVE = 0.78;
+
+      let cssW = 860;
+      let cssH = (cssW * WORLD_H) / WORLD_W;
+      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      function resize() {
+        const rect = canvas!.getBoundingClientRect();
+        cssW = Math.max(300, rect.width || 860);
+        cssH = (cssW * WORLD_H) / WORLD_W;
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas!.width = Math.round(cssW * dpr);
+        canvas!.height = Math.round(cssH * dpr);
+      }
+
+      function worldToCanvas(wx: number, wy: number): [number, number] {
+        const scale = cssW / WORLD_W;
+        return [cssW / 2 + wx * scale, cssH / 2 - wy * scale];
+      }
+
+      function drawRoundedRect(
+        x: number,
+        y: number,
+        w: number,
+        h: number,
+        r: number,
+      ) {
+        ctx!.beginPath();
+        ctx!.moveTo(x + r, y);
+        ctx!.arcTo(x + w, y, x + w, y + h, r);
+        ctx!.arcTo(x + w, y + h, x, y + h, r);
+        ctx!.arcTo(x, y + h, x, y, r);
+        ctx!.arcTo(x, y, x + w, y, r);
+        ctx!.closePath();
+      }
+
+      function hexToRgba(hex: string, alpha: number): string {
+        const n = parseInt(hex.slice(1), 16);
+        const r = (n >> 16) & 255;
+        const g = (n >> 8) & 255;
+        const b = n & 255;
+        return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+      }
+
+      function drawFrame(t: number) {
+        const scale = cssW / WORLD_W;
+        ctx!.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx!.fillStyle = COLORS.bg;
+        ctx!.fillRect(0, 0, cssW, cssH);
+
+        // Compute robot positions and instantaneous movement headings
+        const positions: [number, number][] = [];
+        const headings: number[] = [];
+
+        for (let i = 0; i < 10; i++) {
+          const [ax, ay] = ANCHORS[i];
+          const wp = walkParams[i];
+          const dx =
+            WALK_AMP *
+            (0.62 * Math.sin(wp.w1 * t + wp.p1) +
+              0.38 * Math.cos(wp.w2 * t + wp.p2));
+          const dy =
+            WALK_AMP *
+            (0.62 * Math.cos(wp.u1 * t + wp.q1) +
+              0.38 * Math.sin(wp.u2 * t + wp.q2));
+          const vx =
+            WALK_AMP *
+            (0.62 * wp.w1 * Math.cos(wp.w1 * t + wp.p1) -
+              0.38 * wp.w2 * Math.sin(wp.w2 * t + wp.p2));
+          const vy =
+            WALK_AMP *
+            (-0.62 * wp.u1 * Math.sin(wp.u1 * t + wp.q1) +
+              0.38 * wp.u2 * Math.cos(wp.u2 * t + wp.q2));
+          positions.push([ax + dx, ay + dy]);
+          headings.push(Math.atan2(vy, vx));
+        }
+
+        // 0. Center vertical dashed divider
+        const [divX, divYTop] = worldToCanvas(0, 1.84);
+        const [, divYBot] = worldToCanvas(0, -1.78);
+        ctx!.save();
+        ctx!.strokeStyle = COLORS.muted;
+        ctx!.lineWidth = Math.max(1.2, 0.021 * scale);
+        ctx!.setLineDash([0.12 * scale, 0.12 * scale]);
+        ctx!.beginPath();
+        ctx!.moveTo(divX, divYTop);
+        ctx!.lineTo(divX, divYBot);
+        ctx!.stroke();
+        ctx!.restore();
+
+        // 1. Graph edges
+        for (let eIdx = 0; eIdx < EDGES.length; eIdx++) {
+          const [i, j, kind] = EDGES[eIdx];
+          const [xi, yi] = positions[i];
+          const [xj, yj] = positions[j];
+          const dx = xj - xi;
+          const dy = yj - yi;
+          const dist = Math.hypot(dx, dy);
+          if (dist < 2.2 * NODE_R) continue;
+          const ux = dx / dist;
+          const uy = dy / dist;
+
+          const [ax, ay] = worldToCanvas(xi + ux * NODE_R, yi + uy * NODE_R);
+          const [bx, by] = worldToCanvas(xj - ux * NODE_R, yj - uy * NODE_R);
+
+          ctx!.save();
+          if (kind === "left") {
+            ctx!.strokeStyle = hexToRgba(COLORS.orange, 0.86);
+            ctx!.lineWidth = Math.max(1.2, 0.02 * scale);
+          } else if (kind === "right") {
+            ctx!.strokeStyle = hexToRgba(COLORS.blue, 0.86);
+            ctx!.lineWidth = Math.max(1.2, 0.02 * scale);
+          } else {
+            ctx!.strokeStyle = hexToRgba(COLORS.muted, 0.36);
+            ctx!.lineWidth = Math.max(1.0, 0.016 * scale);
+          }
+          ctx!.beginPath();
+          ctx!.moveTo(ax, ay);
+          ctx!.lineTo(bx, by);
+          ctx!.stroke();
+          ctx!.restore();
+        }
+
+        // 2. Travelling bitstream pills (drawn behind robot bodies)
+        const fontPx = Math.max(8, 0.145 * scale);
+        const shortFontPx = Math.max(8.5, 0.155 * scale);
+        ctx!.textAlign = "center";
+        ctx!.textBaseline = "middle";
+
+        for (let eIdx = 0; eIdx < EDGES.length; eIdx++) {
+          const [i, j, kind] = EDGES[eIdx];
+          if (kind === "bridge") continue;
+
+          const [xi, yi] = positions[i];
+          const [xj, yj] = positions[j];
+          const dx = xj - xi;
+          const dy = yj - yi;
+          const dist = Math.hypot(dx, dy);
+          if (dist < 2.6 * NODE_R) continue;
+
+          const cyc = t / edgePeriods[eIdx] + edgePhases[eIdx];
+          const rnd = Math.floor(cyc);
+          const ph = cyc - rnd;
+          if (ph >= ACTIVE) continue;
+
+          let u = ph / ACTIVE;
+          if ((rnd + eIdx) % 2 === 1) u = 1 - u;
+
+          let env = 1;
+          if (ph < 0.16) env = ph / 0.16;
+          else if (ph > ACTIVE - 0.16) env = (ACTIVE - ph) / 0.16;
+          env = Math.max(0, Math.min(1, env));
+          if (env <= 0.02) continue;
+
+          const ux = dx / dist;
+          const uy = dy / dist;
+          const isShort = kind === "right";
+          const margin = Math.min(
+            NODE_R + (isShort ? 0.2 : 0.36),
+            0.38 * dist,
+          );
+          const wx = xi + ux * margin + u * (xj - ux * margin - (xi + ux * margin));
+          const wy = yi + uy * margin + u * (yj - uy * margin - (yi + uy * margin));
+          const [px, py] = worldToCanvas(wx, wy);
+
+          const poolIdx = ((rnd + eIdx) % LONG_BITS.length + LONG_BITS.length) % LONG_BITS.length;
+          const bits = isShort ? SHORT_BITS[poolIdx] : LONG_BITS[poolIdx];
+          const fSize = isShort ? shortFontPx : fontPx;
+
+          ctx!.save();
+          ctx!.font = `700 ${fSize}px ui-monospace, "DejaVu Sans Mono", SFMono-Regular, Menlo, monospace`;
+          const textW = ctx!.measureText(bits).width;
+          const padX = (isShort ? 0.075 : 0.065) * scale;
+          const padY = 0.042 * scale;
+          const boxW = textW + 2 * padX;
+          const boxH = fSize + 2 * padY;
+          const radius = Math.min(0.068 * scale, boxH / 2);
+
+          drawRoundedRect(px - boxW / 2, py - boxH / 2, boxW, boxH, radius);
+          ctx!.fillStyle = hexToRgba(
+            isShort ? COLORS.blueSoft : COLORS.orangeSoft,
+            0.96 * env,
+          );
+          ctx!.fill();
+          ctx!.strokeStyle = hexToRgba(
+            isShort ? COLORS.blue : COLORS.orange,
+            env,
+          );
+          ctx!.lineWidth = Math.max(0.9, 0.012 * scale);
+          ctx!.stroke();
+
+          ctx!.fillStyle = hexToRgba(
+            isShort ? COLORS.blueDark : COLORS.orangeDark,
+            env,
+          );
+          ctx!.fillText(bits, px, py + 0.5);
+          ctx!.restore();
+        }
+
+        // 3. Fading directional FOV frustums behind robot circles
+        const rInPx = NODE_R * scale;
+        const rOutPx = (NODE_R + FRUSTUM_LEN) * scale;
+
+        for (let i = 0; i < 10; i++) {
+          const [cx, cy] = worldToCanvas(positions[i][0], positions[i][1]);
+          // Canvas y-axis is inverted relative to math y-axis
+          const canvasAngle = -headings[i];
+          const startAng = canvasAngle - FOV_RAD / 2;
+          const endAng = canvasAngle + FOV_RAD / 2;
+          const baseColor = i < 5 ? COLORS.orange : COLORS.blue;
+
+          const grad = ctx!.createRadialGradient(cx, cy, rInPx, cx, cy, rOutPx);
+          grad.addColorStop(0, hexToRgba(baseColor, 0.3));
+          grad.addColorStop(1, hexToRgba(baseColor, 0));
+
+          ctx!.save();
+          ctx!.beginPath();
+          ctx!.arc(cx, cy, rOutPx, startAng, endAng, false);
+          ctx!.arc(cx, cy, rInPx, endAng, startAng, true);
+          ctx!.closePath();
+          ctx!.fillStyle = grad;
+          ctx!.fill();
+          ctx!.restore();
+        }
+
+        // 4. Robot circular bodies on top
+        const nodeStrokePx = Math.max(1.8, 0.028 * scale);
+        for (let i = 0; i < 10; i++) {
+          const [cx, cy] = worldToCanvas(positions[i][0], positions[i][1]);
+          const isLeft = i < 5;
+
+          ctx!.save();
+          ctx!.beginPath();
+          ctx!.arc(cx, cy, rInPx, 0, Math.PI * 2);
+          ctx!.fillStyle = isLeft ? COLORS.orangeSoft : COLORS.blueSoft;
+          ctx!.fill();
+          ctx!.strokeStyle = isLeft ? COLORS.orange : COLORS.blue;
+          ctx!.lineWidth = nodeStrokePx;
+          ctx!.stroke();
+          ctx!.restore();
+        }
+      }
+
+      resize();
+      const ro = new ResizeObserver(() => resize());
+      ro.observe(canvas);
+
+      const prefersReducedMotion = window.matchMedia(
+        "(prefers-reduced-motion: reduce)",
+      ).matches;
+
+      if (prefersReducedMotion) {
+        drawFrame(8.5);
+      } else {
+        const startPerf = performance.now();
+        const tOffset = 8.2; // Start with rich active traffic immediately visible
+        const loop = (now: number) => {
+          const t = tOffset + (now - startPerf) / 1000;
+          drawFrame(t);
+          requestAnimationFrame(loop);
+        };
+        requestAnimationFrame(loop);
+      }
+    }
+  }
+</script>

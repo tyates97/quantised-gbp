@@ -1,0 +1,116 @@
+---
+title: "Quantised GBP: An Information-Theoretic Approach to Compression in Multi-Robot Communication"
+theme: light
+favicon: favicon.svg
+description: "An online quantisation scheme for Gaussian Belief Propagation (GBP) achieving a 98% reduction in transmitted bits with minimal accuracy loss."
+---
+
+import Header from "./components/Header.astro";
+import TeaserTitle from "./components/TeaserTitle.astro";
+import Video from "./components/Video.astro";
+import VideoCard from "./components/VideoCard.astro";
+import Wide from "./components/Wide.astro";
+
+import gbpPrimerVideo from "./assets/videos/02_gbp_primer.mp4";
+import predictiveDistributionsVideo from "./assets/videos/03_predictive_distributions.mp4";
+import dynamicBitAllocationVideo from "./assets/videos/03_dynamic_bit_allocation.mp4";
+import parameterWhiteningVideo from "./assets/videos/04_parameter_whitening.mp4";
+import quantisedGbpAlgorithmVideo from "./assets/videos/04_quantised_gbp_algorithm.mp4";
+import syntheticLocalisationVideo from "./assets/videos/05_synthetic_localisation.mp4";
+import poseGraphDatasetsVideo from "./assets/videos/05_pose_graph_datasets.mp4";
+
+{/* Replace the "#" placeholder URLs below with author homepages and Paper / Code / YouTube links when ready. */}
+<Header
+  authors={[
+    { name: "Tom Yates", url: "#" },
+    { name: "Yuzhou Cheng", url: "#" },
+    { name: "Pedro A.M. Mediano", url: "#" },
+    { name: "Andrew J. Davison", url: "#" },
+  ]}
+  affiliation="Imperial College London"
+  links={[
+    { name: "Paper", url: "https://arxiv.org/abs/2612.17096", icon: "ri:file-pdf-2-line" },
+    { name: "Code", url: "#", icon: "ri:github-line" },
+    { name: "Video", url: "#", icon: "ri:youtube-fill" },
+  ]}
+>
+  <TeaserTitle slot="hero" />
+</Header>
+
+## Abstract
+
+Gaussian Belief Propagation (GBP) is an increasingly popular distributed factor graph optimiser for robot SLAM systems that proceeds via message-passing, but high correlation between successive messages results in significant communication redundancy. We propose an online quantisation scheme for GBP exploiting predictive distributions, parameter whitening and bit allocation techniques while using only locally available information. Each transmitted bit progressively refines a prediction of the message, enabling fine-grained control over quantisation error. We evaluate our approach on synthetic multi-robot localisation problems and public 2-dimensional pose-graph optimisation datasets, achieving a 98% reduction in transmitted bits relative to standard GBP with minimal accuracy loss.
+
+## GBP and factor graphs
+
+<Wide>
+  <div class="mx-auto max-w-[56rem]">
+    <Video src={gbpPrimerVideo} />
+  </div>
+</Wide>
+
+## Method
+
+Quantised GBP's proposed algorithm has 3 key mechanics to reduce communication - predictive distributions, dynamic bit allocation & parameter whitening.
+
+<Wide>
+  <div class="my-8 grid grid-cols-1 gap-6 lg:grid-cols-3">
+    <VideoCard title="Predictive Distributions">
+      <Fragment slot="description">
+        Receiving nodes keep a prediction of the next values they will receive
+      </Fragment>
+      <Video src={predictiveDistributionsVideo} />
+    </VideoCard>
+
+    <VideoCard title="Dynamic Bit Allocation">
+      <Fragment slot="description">
+        Senders allocate bits to $\mu$ and $\Lambda$ to minimise $D_{\mathrm{KL}}$
+      </Fragment>
+      <Video src={dynamicBitAllocationVideo} />
+    </VideoCard>
+
+    <VideoCard title="Parameter Whitening">
+      <Fragment slot="description">
+        In higher dimensions, messages are decorrelated before transmission
+      </Fragment>
+      <Video src={parameterWhiteningVideo} />
+    </VideoCard>
+  </div>
+
+  <div class="not-prose mt-8 mb-8 rounded-xl border border-zinc-200/90 bg-white p-4 sm:p-6">
+    <h3 class="m-0 mb-4 text-center text-xl font-semibold text-zinc-900">
+      The Quantised GBP Algorithm
+    </h3>
+    <Video src={quantisedGbpAlgorithmVideo} />
+  </div>
+</Wide>
+
+## Results
+
+We evaluate Quantised GBP on several experiments, including synthetic multi-robot localisation and 2D pose graph optimisation datasets.
+
+<Wide>
+  <div class="my-8 grid grid-cols-1 gap-6 md:grid-cols-2">
+    <VideoCard title="Synthetic multi-robot localisation">
+      <Video src={syntheticLocalisationVideo} />
+    </VideoCard>
+
+    <VideoCard title="2D pose-graph optimisation datasets">
+      <Video src={poseGraphDatasetsVideo} />
+    </VideoCard>
+  </div>
+</Wide>
+
+## Cite
+
+```bibtex wrap
+@misc{yates2026quantisedgbp,
+  title={Quantised GBP: An Information Theoretic Approach to Compression in Multi-Robot Communication},
+  author={Tom Yates and Yuzhou Cheng and Pedro A.M. Mediano and Andrew J. Davison},
+  year={2026},
+  eprint={XXXX.XXXXX},
+  archivePrefix={arXiv},
+  primaryClass={cs.RO},
+  url={https://arxiv.org/abs/XXXX.XXXXX},
+}
+```
